@@ -1,11 +1,15 @@
-// Handswipe Viewer service worker v1 — same-origin app shell only.
+// Handswipe Viewer service worker v2 — same-origin app shell only.
 // CDN libraries (jszip, Google Fonts, hand-tracking) are never cached.
-const CACHE_NAME = 'handswipe-viewer-v1';
+const CACHE_NAME = 'handswipe-viewer-v2';
 const CORE_FILES = [
   './',
   'index.html',
   'manifest.webmanifest',
   'icons/icon.svg',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
+  'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {
