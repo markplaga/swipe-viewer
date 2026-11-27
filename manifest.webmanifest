@@ -1,0 +1,19 @@
+{
+  "name": "Handswipe Viewer",
+  "short_name": "Handswipe Viewer",
+  "description": "Browse photos hands-free — swipe through images with hand gestures tracked by your camera.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0b0d",
+  "theme_color": "#0b0b0d",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
