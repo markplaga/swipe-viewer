@@ -7,6 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0b0d">
+<meta name="app-release" content="1.0.0-20261202-4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -126,6 +127,9 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1;margin:0;font-weight:700;letter-
   font:13px var(--mono);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);max-width:calc(100vw - 32px);text-align:center}
 #viewer .hud,#swipePanel,#settings,#pip,.trail,#toast{z-index:5}
 @media (prefers-reduced-motion:reduce){#viewer img.slide{transition:none}}
+#updatePanel{display:grid;gap:6px}
+#updateOffer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#updateStatus:empty{margin:0}
 </style>
 </head>
 <body>
@@ -176,6 +180,20 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1;margin:0;font-weight:700;letter-
       <button class="btn ghost sm" id="goAnyway" hidden>Start without the missing files</button>
       <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="useCam" checked style="accent-color:#ffb547;width:18px;height:18px"> Use camera</label>
     </div>
+
+    <!-- PWA-UPDATE-SYSTEM v2 -->
+    <section id="updatePanel" aria-label="App updates" hidden>
+      <div class="row note">
+        <span id="appVersion">Version 1.0.0</span>
+        <button class="btn ghost sm" id="checkUpdate" type="button">Check for updates</button>
+      </div>
+      <div id="updateOffer" hidden>
+        <span id="updateLabel" role="status"></span>
+        <button class="btn sm" id="acceptUpdate" type="button">Update now</button>
+        <button class="btn ghost sm" id="declineUpdate" type="button">Later</button>
+      </div>
+      <p id="updateStatus" class="note" role="status"></p>
+    </section>
 
     <dl class="how">
       <dt>✋ ← swipe</dt><dd>Next image</dd>
@@ -235,8 +253,6 @@ h1{font-size:clamp(30px,7vw,44px);line-height:1;margin:0;font-weight:700;letter-
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script type="module">
-import { FilesetResolver, HandLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-
 const $ = id => document.getElementById(id);
 const IMG_RE = /\.(jpe?g|png|gif|webp|bmp|avif|svg)$/i;
 const MIME = {jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",bmp:"image/bmp",avif:"image/avif",svg:"image/svg+xml"};
@@ -254,6 +270,15 @@ let pending = null;       // {name, settings, needed:[names]} while a profile wa
 // Safari/iPhone can't, so there a profile keeps the file names and asks you to pick them again.
 const CAN_POINT = "showOpenFilePicker" in window;
 let index = 0;
+let fileOperations = 0;
+async function trackFileOperation(operation) {
+  fileOperations++;
+  try { return await operation(); }
+  finally { fileOperations--; }
+}
+function canReload() {
+  return fileOperations === 0 && !zipFiles.length && !pending && !$("urlInput").value.trim();
+}
 const urlCache = new Map(); // idx -> objectURL
 let front = $("slideA"), back = $("slideB");
 
@@ -295,7 +320,7 @@ $("urlForm").addEventListener("submit", async e => {
   const link = $("urlInput").value.trim(); if (!link) return;
   if (!directLink(link)) return showErr("That doesn't look like a link.");
   const b=$("addUrl"); b.disabled=true; b.textContent="Loading…";
-  const bad = await addLinks([link]);
+  const bad = await trackFileOperation(() => addLinks([link]));
   b.disabled=false; b.textContent="Add link";
   if (bad.length) showErr("Couldn't load that link. Use a Dropbox share link to a .zip file, or a zip stored on this site. (Google Drive links don't allow other apps to load them.)");
   else $("urlInput").value = "";
@@ -402,14 +427,14 @@ function updateGo(){
   g.disabled = images.length === 0;
   g.textContent = images.length ? `Start viewing ${images.length} images` : "Start viewing";
 }
-$("zipInput").addEventListener("change", e => { const fl=[...e.target.files]; e.target.value=""; addZips(fl); });
+$("zipInput").addEventListener("change", e => { const fl=[...e.target.files]; e.target.value=""; void trackFileOperation(() => addZips(fl)); });
 $("folderInput").addEventListener("change", async e => { const fl=[...e.target.files]; e.target.value=""; await addFolderFiles(fl); });
 async function pickFiles(){
   if (!CAN_POINT) return $("zipInput").click();
   let hs; try{ hs = await showOpenFilePicker({multiple:true, types:[{description:"Zip files", accept:{"application/zip":[".zip"]}}]}); }catch(e){ return; }
-  addZips(await Promise.all(hs.map(h=>h.getFile())), hs);
+  await addZips(await Promise.all(hs.map(h=>h.getFile())), hs);
 }
-if (CAN_POINT) $("pickLabel").addEventListener("click", e => { e.preventDefault(); pickFiles(); });
+if (CAN_POINT) $("pickLabel").addEventListener("click", e => { e.preventDefault(); void trackFileOperation(pickFiles); });
 // Dropped files: grab file handles too where the browser offers them.
 async function dropped(dt){
   const items = [...(dt.items||[])].filter(it=>it.kind==="file");
@@ -426,9 +451,9 @@ async function dropped(dt){
 const drop = $("drop");
 ["dragenter","dragover"].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add("over")}));
 ["dragleave","drop"].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove("over")}));
-drop.addEventListener("drop", e => { e.stopPropagation(); dropped(e.dataTransfer); });
+drop.addEventListener("drop", e => { e.stopPropagation(); void trackFileOperation(() => dropped(e.dataTransfer)); });
 document.addEventListener("dragover", e=>e.preventDefault());
-document.addEventListener("drop", e=>{ e.preventDefault(); if(!$("viewer").hidden) dropped(e.dataTransfer).then(()=>show(index)); });
+document.addEventListener("drop", e=>{ e.preventDefault(); if(!$("viewer").hidden) trackFileOperation(() => dropped(e.dataTransfer)).then(()=>show(index)); });
 
 /* ---------------- image display ---------------- */
 async function urlFor(i){
@@ -581,7 +606,7 @@ function startViewing(at=0){
   if ($("useCam").checked) startCamera();
 }
 $("goBtn").onclick = () => {
-  if (missingFiles().length) return pending.ptrs?.length ? reopenPointers(true) : pickFiles();
+  if (missingFiles().length) return trackFileOperation(() => pending.ptrs?.length ? reopenPointers(true) : pickFiles());
   pending ? finishPending() : startViewing(0);
 };
 $("goAnyway").onclick = () => finishPending();
@@ -737,14 +762,14 @@ async function renderProfiles(){
     const b = document.createElement("b"); b.textContent = p.name;
     const sm = document.createElement("small"); sm.textContent = `${p.files.length} zip${p.files.length===1?"":"s"} · ${p.count} images`;
     nm.append(b, sm);
-    const open = document.createElement("button"); open.className="btn sm"; open.textContent="Open"; open.onclick=()=>openProfile(p.name);
-    const del = document.createElement("button"); del.className="del"; del.textContent="×"; del.setAttribute("aria-label",`Delete ${p.name}`); del.onclick=()=>deleteProfile(p.name);
+    const open = document.createElement("button"); open.className="btn sm"; open.textContent="Open"; open.onclick=()=>trackFileOperation(() => openProfile(p.name));
+    const del = document.createElement("button"); del.className="del"; del.textContent="×"; del.setAttribute("aria-label",`Delete ${p.name}`); del.onclick=()=>trackFileOperation(() => deleteProfile(p.name));
     li.append(nm, open, del); ul.append(li);
   }
   $("profiles").hidden = list.length === 0;
 }
-$("saveProfStart").onclick = saveProfile;
-$("saveProfView").onclick = saveProfile;
+$("saveProfStart").onclick = () => trackFileOperation(saveProfile);
+$("saveProfView").onclick = () => trackFileOperation(saveProfile);
 $("clearFiles").onclick = clearFiles;
 renderProfiles();
 
@@ -765,6 +790,7 @@ async function startCamera(){
   if (!landmarker){
     toast("Loading hand tracking…", 0);
     try{
+      const { FilesetResolver, HandLandmarker } = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
       const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
       const opts = d => ({
         baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate:d },
@@ -853,14 +879,261 @@ function loop(){
   }
   requestAnimationFrame(loop);
 }
-</script>
-<script>
-  // Register the Handswipe Viewer service worker (same-origin app shell only).
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch((err) => console.warn('SW registration failed:', err));
+// PWA-UPDATE-SYSTEM v2
+function setupUpdates(canReload) {
+  const panel = $("updatePanel");
+  if (!window.isSecureContext || !("serviceWorker" in navigator)) return;
+  const serviceWorker = navigator.serviceWorker;
+  const release = document.querySelector('meta[name="app-release"]').content;
+  const base = new URL("./", document.baseURI);
+  const laterKey = "swipe-viewer.update-later";
+  const fiveMinutes = 5 * 60 * 1000;
+  const hour = 60 * 60 * 1000;
+  let registration, registering, checking;
+  let lastCheck = 0;
+  let dismissed, applying = false, changing = false;
+  let offer = null;
+  try { dismissed = sessionStorage.getItem(laterKey); } catch {}
+
+  const status = message => { $("updateStatus").textContent = message; };
+
+  function rpc(worker, message, timeout = 2200) {
+    if (!worker) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const channel = new MessageChannel();
+      const timer = setTimeout(() => finish(null), timeout);
+      function finish(result) {
+        clearTimeout(timer);
+        channel.port1.close();
+        resolve(result);
+      }
+      channel.port1.onmessage = event => finish(event.data);
+      try { worker.postMessage(message, [channel.port2]); }
+      catch { finish(null); }
     });
   }
+
+  async function workerRelease(worker) {
+    return (await rpc(worker, { type: "GET_RELEASE" }))?.release || null;
+  }
+
+  function showOffer(next) {
+    offer = next;
+    $("updateOffer").hidden = !next;
+    if (!next) return;
+    $("declineUpdate").hidden = next.refresh;
+    $("acceptUpdate").textContent = next.refresh ? "Refresh" : "Update now";
+    $("updateLabel").textContent = next.refresh
+      ? "A new release is active. Refresh when your files are ready to close."
+      : next.release ? "Update ready (" + next.release + ")." : "An update is ready.";
+  }
+
+  async function present(manual = false) {
+    if (applying) return false;
+    const controller = serviceWorker.controller;
+    const current = await workerRelease(controller);
+    if (applying || serviceWorker.controller !== controller) return false;
+    if (current && current !== release) {
+      showOffer({ worker: controller, release: current, refresh: true });
+      return true;
+    }
+    const waiting = registration?.waiting;
+    if (!waiting) {
+      showOffer(null);
+      return false;
+    }
+    const next = await workerRelease(waiting);
+    if (applying || registration.waiting !== waiting) return false;
+    if (manual && next && next === dismissed) {
+      dismissed = null;
+      try { sessionStorage.removeItem(laterKey); } catch {}
+    }
+    showOffer(next !== release && (manual || !next || next !== dismissed)
+      ? { worker: waiting, release: next, refresh: false } : null);
+    return true;
+  }
+
+  function observe(worker) {
+    if (!worker) return;
+    worker.addEventListener("statechange", () => {
+      if (worker.state === "installed" || worker.state === "redundant") void present();
+    });
+  }
+
+  function register() {
+    if (registration) return Promise.resolve(registration);
+    registering ||= serviceWorker.register(new URL("sw.js", base), {
+      scope: base.href,
+      updateViaCache: "none",
+    }).then(result => {
+      registration = result;
+      result.addEventListener("updatefound", () => observe(result.installing));
+      observe(result.installing);
+      void present();
+      return result;
+    }).finally(() => { registering = null; });
+    return registering;
+  }
+
+  function waitForInstall(worker) {
+    if (!worker || !["installing", "parsed"].includes(worker.state)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish(new Error("Installation took too long")), 10000);
+      function finish(error) {
+        clearTimeout(timer);
+        worker.removeEventListener("statechange", onChange);
+        error ? reject(error) : resolve();
+      }
+      function onChange() {
+        if (worker.state === "redundant") finish(new Error("Installation failed"));
+        else if (["installed", "activating", "activated"].includes(worker.state)) finish();
+      }
+      worker.addEventListener("statechange", onChange);
+      onChange();
+    });
+  }
+
+  async function publishedRelease() {
+    const url = new URL("version.json", base);
+    url.searchParams.set("check", Date.now().toString());
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 7000);
+    try {
+      const response = await fetch(url, { cache: "no-store", signal: abort.signal });
+      if (!response.ok) throw new Error("Version metadata unavailable");
+      const metadata = await response.json();
+      if (typeof metadata.release !== "string" || !metadata.release) throw new Error("Invalid release");
+      return metadata.release;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function runCheck() {
+    const reg = await register();
+    await reg.update();
+    await waitForInstall(reg.installing);
+    return publishedRelease();
+  }
+
+  async function check(manual = false) {
+    if (applying) return;
+    if (manual) status("Checking for updates…");
+    if (!checking) {
+      lastCheck = Date.now();
+      checking = runCheck().catch(() => null).finally(() => { checking = null; });
+    }
+    const remote = await checking;
+    if (applying) return;
+    const available = await present(manual);
+    if (applying) return;
+    if (!remote) {
+      if (manual) status("Could not verify updates. Check your connection and try again.");
+    } else if (available) {
+      if (offer?.release && !offer.refresh && offer.release !== remote) {
+        showOffer(null);
+        if (manual) status("The available update does not match the published release. Try again later.");
+      } else if (manual) status("");
+    } else if (manual) {
+      const active = await workerRelease(registration?.active);
+      status(remote === release && active === release
+        ? "You have the current version."
+        : "The published update is not ready. Try again later.");
+    }
+  }
+
+  function controllerChange() {
+    let listener, timer;
+    const promise = new Promise(resolve => {
+      listener = () => resolve(true);
+      serviceWorker.addEventListener("controllerchange", listener, { once: true });
+      timer = setTimeout(() => resolve(false), 9000);
+    });
+    return {
+      promise,
+      cancel() {
+        clearTimeout(timer);
+        serviceWorker.removeEventListener("controllerchange", listener);
+      },
+    };
+  }
+
+  async function accept() {
+    const next = offer;
+    if (!next || applying || changing) return;
+    if (!canReload()) {
+      status("Finish saving your profile and clear any loaded files before updating.");
+      return;
+    }
+    applying = true;
+    $("acceptUpdate").disabled = true;
+    $("declineUpdate").disabled = true;
+    let change;
+    try {
+      let expected = next.release;
+      if (!next.refresh) {
+        status("Verifying the update…");
+        expected = await workerRelease(next.worker);
+        if (!expected || expected === release || expected !== await publishedRelease() ||
+            registration.waiting !== next.worker) {
+          status("Could not verify this update. Check for updates and try again.");
+          return;
+        }
+        if (!canReload()) {
+          status("Finish saving your profile and clear any loaded files before updating.");
+          return;
+        }
+        change = controllerChange();
+        const reply = await rpc(next.worker, { type: "SKIP_WAITING", release: expected }, 4500);
+        if (reply?.status === "other-windows") {
+          status("Close other Swipe Viewer windows before updating.");
+          return;
+        }
+        if (reply?.status === "failed" || !await change.promise) {
+          status("The update did not activate. Try again or choose Later.");
+          return;
+        }
+      }
+      const controller = serviceWorker.controller;
+      if (await workerRelease(controller) !== expected || serviceWorker.controller !== controller || !canReload()) {
+        status("Your page is still open. Clear loaded files before refreshing safely.");
+        return;
+      }
+      changing = true;
+      location.reload();
+    } catch {
+      status("Could not verify this update. Check your connection and try again.");
+    } finally {
+      change?.cancel();
+      applying = false;
+      $("acceptUpdate").disabled = changing;
+      $("declineUpdate").disabled = changing;
+      if (!changing) void present();
+    }
+  }
+
+  $("checkUpdate").onclick = () => void check(true);
+  $("acceptUpdate").onclick = () => void accept();
+  $("declineUpdate").onclick = () => {
+    dismissed = offer?.release;
+    if (dismissed) {
+      try { sessionStorage.setItem(laterKey, dismissed); } catch {}
+    }
+    showOffer(null);
+    status("");
+  };
+  serviceWorker.addEventListener("controllerchange", () => { if (!applying) void present(); });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && Date.now() - lastCheck >= fiveMinutes) void check();
+  });
+  setInterval(() => {
+    if (!document.hidden && Date.now() - lastCheck >= hour) void check();
+  }, 60 * 1000);
+  panel.hidden = false;
+  void check();
+}
+
+setupUpdates(canReload);
 </script>
 </body>
 </html>

@@ -1,0 +1,7 @@
+{
+  "release": "1.0.0-20261202-4",
+  "version": "1.0.0",
+  "date": "2026-12-02",
+  "notes": "Add a user-confirmed update flow and isolate Swipe Viewer's offline cache.",
+  "workerSha256": "82f95ae66ab3c5433e4a7c9e3a51dfd76819020dca046605262c68c65595965e"
+}
