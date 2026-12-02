@@ -1,7 +1,7 @@
 // PWA-UPDATE-SYSTEM v2
-const RELEASE = '1.0.0-20261202-4';
+const RELEASE = '1.0.1-20261202-1';
 const SHELL_FILES = {
-  "index.html": "25634d9fca4cf2d3abad1f5b13cd67ba60eaec4e12755695b99f07059ecb032f",
+  "index.html": "4795a0b0efd2a0897bbc0dd7514c1ba829680c3573a666d20de1dcce8538b937",
   "manifest.webmanifest": "2b06f367bd9576bfa9794b2243279e097151b54a8ae028837791d06994ab3fd8",
   "icons/icon.svg": "44de9e5f913e572ffa210cb24c55a094414460f292fb4fa951e7686d705e5002",
   "icons/icon-192.png": "8b5df8ba8ed25465421698c5dc826c5d12d31dcdfe28b777fddd72c7efdc2a40",
